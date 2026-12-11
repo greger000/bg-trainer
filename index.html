@@ -68,6 +68,9 @@
   .tts-warn { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.84rem; background: var(--surface-alt); }
   .tts-warn strong { color: var(--warn); }
   .tts-warn ul { margin: 6px 0 6px 18px; }
+  .stress-row { padding: 6px 0; border-top: 1px solid var(--border); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .stress-row:first-of-type { border-top: none; }
+  .stress-row .bad { color: var(--warn); font-weight: 600; }
   .drawer-panel { background: var(--surface); border: 1.5px solid var(--accent); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
   .drawer-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .drawer-title { font-size: 1rem; font-weight: 600; color: var(--accent); }
@@ -352,10 +355,12 @@
         <button class="primary" onclick="importJson()">Импортировать текст</button>
         <button onclick="exportJson()">💾 Скачать копию (.json)</button>
         <button onclick="document.getElementById('json-file-input').click()">📂 Загрузить из файла</button>
+        <button onclick="checkAllStress()">Проверить ударения</button>
         <button onclick="resetProgress()">Сбросить интервалы</button>
         <button class="danger-btn" onclick="wipeAllData()">🗑️ Полностью очистить тренажёр</button>
       </div>
       <div class="status-msg" id="json-status"></div>
+      <div class="tts-warn hidden" id="json-warn" style="margin-top:10px;"></div>
     </div>
     <div class="card">
       <h3 style="margin-bottom:10px; font-size:1.05rem;">Хранение данных и установка</h3>
@@ -1266,7 +1271,8 @@ function importJson() {
     const taken = new Set(cards.map(c => c.id));
     /* id из файла → id в текущей базе (для repIds и cardIds словаря) */
     const idMap = new Map();
-    let added = 0, updated = 0, skipped = 0;
+    let added = 0, updated = 0, skipped = 0, fixed = 0;
+    const checkCards = [];
 
     arr.forEach(x => {
       if (!x || typeof x !== "object" || !x.ru || !x.bg) { skipped++; return; }
@@ -1274,6 +1280,15 @@ function importJson() {
       const ex = byKey.get(k);
       if (ex) {
         if (x.id != null) idMap.set(String(x.id), ex.id);
+        /* Тексты обновляются из файла (так исправляются ударения и опечатки), прогресс сохраняется */
+        let textChanged = false;
+        ["ru", "bg", "alt", "grammar", "task", "tag"].forEach(f => {
+          if (x[f] == null) return;
+          const v = String(x[f]).trim();
+          if ((v || f === "alt") && v !== String(ex[f] || "")) { ex[f] = v; textChanged = true; }
+        });
+        if (Array.isArray(x.words) && JSON.stringify(x.words) !== JSON.stringify(ex.words || [])) { ex.words = x.words; textChanged = true; }
+        if (textChanged) { fixed++; checkCards.push(ex); }
         /* По каждому режиму берём более продвинутый прогресс */
         let changed = false;
         MODES.forEach(m => {
@@ -1294,7 +1309,7 @@ function importJson() {
         modes: x.modes
       }], taken)[0];
       if (x.id != null) idMap.set(String(x.id), nc.id);
-      cards.push(nc); byKey.set(k, nc); added++;
+      cards.push(nc); byKey.set(k, nc); added++; checkCards.push(nc);
     });
 
     const prev = dictionary.length;
@@ -1324,11 +1339,81 @@ function importJson() {
       mapIds(parsed.repIds).forEach(rid => { if (!repIds.includes(rid)) repIds.push(rid); });
     }
     saveState(); saveRep(); syncDict(); renderDbList(); pickNextCard(); box.value = "";
-    st.textContent = `Добавлено фраз: ${added}, обновлено: ${updated}${skipped ? `, пропущено некорректных: ${skipped}` : ""}. Новых слов: ${Math.max(0, dictionary.length - prev)}.`;
+    showStressWarn(stressReport(checkCards), "в импортированных карточках", false);
+    st.textContent = `Добавлено фраз: ${added}, обновлён прогресс: ${updated}, исправлено текстов: ${fixed}${skipped ? `, пропущено некорректных: ${skipped}` : ""}. Новых слов: ${Math.max(0, dictionary.length - prev)}.`;
   } catch (e) {
     console.error(e);
     st.textContent = "Ошибка при обработке данных: " + e.message;
   }
+}
+
+/* ================= Проверка ударений =================
+   Ловит пропущенные и явно ошибочные знаки ударения.
+   Не ловит ударение, поставленное не на тот слог: это можно проверить только по словарю. */
+const BG_VOWELS = "аеиоуъюяѝ";
+function stressIssues(text) {
+  const out = [];
+  (String(text || "").match(WORD_RE) || []).forEach(tok => {
+    /* части через дефис проверяются отдельно: «по-бъ́лгарски» → «по» + «бъ́лгарски» */
+    tok.split("-").forEach(part => {
+      const w = part.normalize("NFC").toLowerCase();
+      const vowels = [...w.replace(/́/g, "")].filter(ch => BG_VOWELS.includes(ch)).length;
+      const marks = (w.match(/́/g) || []).length;
+      if (new RegExp(`(^|[^${BG_VOWELS}])\\u0301`).test(w)) out.push({ w: part, why: "знак ударения не после гласной" });
+      else if (vowels >= 2 && marks === 0) out.push({ w: part, why: "нет ударения" });
+      else if (marks > 1) out.push({ w: part, why: "больше одного ударения" });
+    });
+  });
+  return out;
+}
+function stressReport(list) {
+  const rows = [];
+  list.forEach(c => {
+    const seen = new Set();
+    const iss = [...stressIssues(c.bg), ...stressIssues(c.alt)].filter(i => {
+      const k = normKey(i.w) + "|" + i.why; if (seen.has(k)) return false; seen.add(k); return true;
+    });
+    if (iss.length) rows.push({ c, iss });
+  });
+  return rows;
+}
+function showStressWarn(rows, scope, reportOk) {
+  const el = $("json-warn");
+  el.innerHTML = "";
+  if (!rows.length) {
+    el.className = reportOk ? "check-box ok" : "tts-warn hidden";
+    if (reportOk) el.textContent = `✓ Ударения ${scope}: пропусков не найдено. (Правильность места ударения так не проверяется — только по словарю.)`;
+    return;
+  }
+  el.className = "tts-warn";
+  const LIMIT = 30;
+  const head = document.createElement("div");
+  head.innerHTML = `<strong>⚠️ Ударения ${esc(scope)}: проблемы в ${rows.length} ${rows.length === 1 ? "карточке" : "карточках"}.</strong>
+    Карточки импортированы; исправьте их в исходном JSON и импортируйте заново либо проверьте место ударения по словарю.`;
+  el.appendChild(head);
+  rows.slice(0, LIMIT).forEach(({ c, iss }) => {
+    const row = document.createElement("div"); row.className = "stress-row";
+    const left = document.createElement("div");
+    const ru = document.createElement("div"); ru.textContent = c.ru; ru.style.fontWeight = "500";
+    const det = document.createElement("div"); det.style.fontSize = "0.82rem";
+    iss.forEach((i, n) => {
+      const b = document.createElement("span"); b.className = "bad"; b.lang = "bg"; b.textContent = i.w;
+      det.appendChild(b); det.appendChild(document.createTextNode(` (${i.why})${n < iss.length - 1 ? ", " : ""}`));
+    });
+    left.appendChild(ru); left.appendChild(det);
+    const btn = document.createElement("button"); btn.className = "small-btn"; btn.textContent = "Открыть";
+    btn.onclick = () => selectCardById(c.id);
+    row.appendChild(left); row.appendChild(btn);
+    el.appendChild(row);
+  });
+  if (rows.length > LIMIT) {
+    const more = document.createElement("div"); more.style.marginTop = "6px";
+    more.textContent = `Показаны первые ${LIMIT}; ещё ${rows.length - LIMIT} — после исправления этих нажмите «Проверить ударения».`;
+    el.appendChild(more);
+  }
+}
+function checkAllStress() {
+  showStressWarn(stressReport(cards), "во всей базе", true);
 }
 
 function exportJson() {

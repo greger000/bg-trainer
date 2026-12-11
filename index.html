@@ -151,6 +151,10 @@
   .info-list li { margin-bottom: 4px; }
   .hidden { display: none !important; }
   .status-msg { font-size: 0.85rem; color: var(--accent); margin-top: 8px; }
+  /* Сенсорные устройства без мыши: подсказки про клавиатуру не нужны */
+  @media (hover: none) and (pointer: coarse) {
+    .kbd-hint, .srs-btn kbd { display: none; }
+  }
   @media (max-width: 600px) {
     .srs-buttons { grid-template-columns: repeat(2, 1fr); }
     .action-blocks { grid-template-columns: 1fr; }
@@ -263,7 +267,7 @@
         <button class="primary" onclick="revealAnswer()">Проверить и разобрать</button>
         <button onclick="nextCard()">Пропустить</button>
       </div>
-      <div class="hint-line">Ctrl/⌘ + Enter — проверить; после проверки клавиши 1–4 — оценка.</div>
+      <div class="hint-line kbd-hint">Ctrl/⌘ + Enter — проверить; после проверки клавиши 1–4 — оценка.</div>
       <div class="answer-block" id="answer-block">
         <div class="check-box hidden" id="c-check"></div>
         <div class="ru-answer hidden" id="c-ru-answer"></div>

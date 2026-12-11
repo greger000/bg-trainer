@@ -1446,6 +1446,8 @@ async function copyJsonBox() {
   }
   const ok = await copyText(txt, box);
   if (!ok) { box.focus(); box.select(); }
+  /* Скопированная резервная копия тоже считается сохранённой — сбрасываем недельное напоминание */
+  if (ok && isBackup) { setStore(BK_KEY, String(Date.now())); checkBackupDue(); }
   st.textContent = !ok
     ? "Не удалось скопировать автоматически. Текст в поле выделен — скопируйте его вручную (долгое нажатие → «Копировать»)."
     : isBackup

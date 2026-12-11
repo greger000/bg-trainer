@@ -1260,6 +1260,8 @@ function handleFileImport(ev) {
 
 function importJson() {
   const box = $("json-box"), st = $("json-status");
+  /* Поле пустое — вместо ошибки открываем выбор файла */
+  if (!box.value.trim()) { st.textContent = "Поле пустое — выберите файл с карточками."; $("json-file-input").click(); return; }
   let parsed;
   try { parsed = JSON.parse(box.value.trim().replace(/^﻿/, "")); }
   catch (e) { st.textContent = "Ошибка синтаксиса JSON: " + e.message; return; }
@@ -1444,6 +1446,8 @@ async function copyJsonBox() {
   }
   const ok = await copyText(txt, box);
   if (!ok) { box.focus(); box.select(); }
+  /* Скопированная резервная копия тоже считается сохранённой — сбрасываем недельное напоминание */
+  if (ok && isBackup) { setStore(BK_KEY, String(Date.now())); checkBackupDue(); }
   st.textContent = !ok
     ? "Не удалось скопировать автоматически. Текст в поле выделен — скопируйте его вручную (долгое нажатие → «Копировать»)."
     : isBackup

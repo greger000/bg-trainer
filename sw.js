@@ -1,6 +1,6 @@
 /* Service worker: офлайн-работа тренажёра.
    При изменении файлов увеличьте номер версии — старый кэш будет удалён. */
-const CACHE = "bg-trainer-v3";
+const CACHE = "bg-trainer-v4";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", event => {

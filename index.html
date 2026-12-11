@@ -354,6 +354,7 @@
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="primary" onclick="importJson()">Импортировать текст</button>
         <button onclick="exportJson()">💾 Скачать копию (.json)</button>
+        <button onclick="copyJsonBox()" title="Скопировать текст из поля; если поле пустое — текст резервной копии">📋 Копировать</button>
         <button onclick="document.getElementById('json-file-input').click()">📂 Загрузить из файла</button>
         <button onclick="checkAllStress()">Проверить ударения</button>
         <button onclick="resetProgress()">Сбросить интервалы</button>
@@ -1416,9 +1417,42 @@ function checkAllStress() {
   showStressWarn(stressReport(cards), "во всей базе", true);
 }
 
+/* Русское склонение по числу: 1 фраза, 2 фразы, 5 фраз */
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  return `${n} ${m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many}`;
+}
+const backupText = () => JSON.stringify({ version: 4, exportedAt: new Date().toISOString(), cards, dictionary, repIds }, null, 2);
+
+/* Копирование в буфер обмена: Clipboard API, а где он недоступен — выделение + execCommand */
+async function copyText(txt, el) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(txt); return true; }
+  } catch (e) {}
+  try {
+    el.focus(); el.select(); el.setSelectionRange(0, txt.length);
+    return document.execCommand("copy");
+  } catch (e) { return false; }
+}
+
+async function copyJsonBox() {
+  const box = $("json-box"), st = $("json-status");
+  let txt = box.value.trim(), isBackup = false;
+  if (!txt) {
+    if (!cards.length && !dictionary.length) { st.textContent = "Копировать нечего: поле пустое, а база пуста."; return; }
+    txt = backupText(); box.value = txt; isBackup = true;
+  }
+  const ok = await copyText(txt, box);
+  if (!ok) { box.focus(); box.select(); }
+  st.textContent = !ok
+    ? "Не удалось скопировать автоматически. Текст в поле выделен — скопируйте его вручную (долгое нажатие → «Копировать»)."
+    : isBackup
+      ? `Резервная копия скопирована (${plural(cards.length, "фраза", "фразы", "фраз")}, ${plural(dictionary.length, "слово", "слова", "слов")}). Вставьте её в заметку или мессенджер; восстановить — вставить в это поле и нажать «Импортировать текст».`
+      : `Текст из поля скопирован (${txt.length.toLocaleString("ru-RU")} символов).`;
+}
+
 function exportJson() {
-  const payload = { version: 4, exportedAt: new Date().toISOString(), cards, dictionary, repIds };
-  const txt = JSON.stringify(payload, null, 2);
+  const txt = backupText();
   $("json-box").value = txt;
   const d = new Date().toISOString().slice(0, 10);
   let ok = false;
